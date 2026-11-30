@@ -105,7 +105,7 @@ Parameter | Description | Default
 `controller.name` | name of the controller component | `controller`
 `controller.image.registry` | controller container image registry | `quay.io`
 `controller.image.repository` | controller container image repository | `n42-gateway/n42-gateway`
-`controller.image.tag` | controller container image tag | `v0.17.0-beta.3`
+`controller.image.tag` | controller container image tag | `v0.17.0`
 `controller.image.pullPolicy` | controller container image pullPolicy | `IfNotPresent`
 `controller.imagePullSecrets` | controller image pull secrets | `[]`
 `controller.extraArgs` | extra command line arguments for N42 Gateway | `{}`
