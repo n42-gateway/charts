@@ -1,0 +1,61 @@
+{{- if and .Values.rbac.create (eq (include "n42-gateway.rbacScope" .) "namespaced") -}}
+# Read rules for a watched namespace. Not bound cluster-wide: see
+# rolebinding-namespaced.yaml, which grants it in each namespace of
+# rbac.namespaces and in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "n42-gateway.labels" . | nindent 4 }}
+  name: {{ include "n42-gateway.fullname" . }}-namespaced
+rules:
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - secrets
+      - services
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gateways
+      - httproutes
+      - tlsroutes
+      - tcproutes
+      - referencegrants
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses/status
+    verbs:
+      - update
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gateways/status
+      - httproutes/status
+      - tlsroutes/status
+      - tcproutes/status
+    verbs:
+      - update
+{{- end }}
