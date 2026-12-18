@@ -39,6 +39,29 @@ rules:
       - get
       - create
       - update
+{{- if eq (include "n42-gateway.rbacScope" .) "namespaced" }}
+  # In cluster scope, the ClusterRole grants these everywhere.
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+      - patch
+{{- end }}
 {{- if and .Values.rbac.security.enable (semverCompare "< 1.25-0" .Capabilities.KubeVersion.Version) }}
   - apiGroups:
       - policy

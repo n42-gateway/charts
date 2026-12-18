@@ -1,7 +1,18 @@
 # Enable RBAC
 rbac:
   create: true
+  ## Set to cluster for cluster-wide RBAC for Ingress and Gateway related objects
+  ## or set to namespaced for RBAC to be configured on a per-namespace basis.
+  scope: cluster
+  ## Namespaces the controller reads from. Needed when scope is namespaced.
+  ## When set, the controller is started with --watch-namespaces set to the same
+  ## list, so the watched namespaces always match the RoleBindings. Don't set
+  ## watch-namespace(s) in controller.extraArgs then.
+  namespaces: []
   secret:
+    ## Allow the controller to create and update Secrets, needed by ACME.
+    ## Affected when scope is set to namespaced. Write permissions are
+    ## then restricted to only the list of namespaces provided.
     write: false
   security:
     # Configures PodSecurityPolicy. This resource was removed on Kubernetes v1.25,

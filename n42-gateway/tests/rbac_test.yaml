@@ -1,0 +1,336 @@
+suite: rbac
+templates:
+  - clusterrole.yaml
+  - clusterrole-namespaced.yaml
+  - clusterrole-acme.yaml
+  - rolebinding-namespaced.yaml
+  - role.yaml
+  - controller-deployment.yaml
+  - controller-gatewayclass.yaml
+release:
+  name: t
+  namespace: ingress
+tests:
+  - it: default is unchanged
+    asserts:
+      - template: clusterrole.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [configmaps, endpoints, nodes, secrets]
+            verbs: [list, watch]
+      - template: clusterrole-namespaced.yaml
+        hasDocuments:
+          count: 0
+      - template: rolebinding-namespaced.yaml
+        hasDocuments:
+          count: 0
+      - template: controller-deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].args
+          content: --watch-namespaces=team-a
+      - template: controller-deployment.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: watch-namespaces
+
+  - it: cluster scope with rbac.namespaces
+    set:
+      rbac.namespaces: [team-a]
+    asserts:
+      - template: controller-deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].args
+          content: --watch-namespaces=team-a
+      - template: clusterrole-namespaced.yaml
+        hasDocuments:
+          count: 0
+
+  - it: namespaced scope
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a, team-b]
+    asserts:
+      - template: clusterrole.yaml
+        equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [nodes]
+              verbs: [get, list, watch]
+            - apiGroups: [""]
+              resources: [namespaces]
+              verbs: [list, watch]
+            - apiGroups: [networking.k8s.io]
+              resources: [ingressclasses]
+              verbs: [list, watch]
+            - apiGroups: [gateway.networking.k8s.io]
+              resources: [gatewayclasses]
+              verbs: [list, watch]
+            - apiGroups: [gateway.networking.k8s.io]
+              resources: [gatewayclasses/status]
+              verbs: [update]
+      - template: clusterrole-namespaced.yaml
+        equal:
+          path: metadata.name
+          value: t-n42-gateway-namespaced
+      - template: clusterrole-namespaced.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [pods, secrets, services]
+            verbs: [list, watch]
+      # events are only written in the release namespace, by leader election
+      - template: role.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [events]
+            verbs: [create, patch]
+      - template: role.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [services]
+            verbs: [get]
+      - template: rolebinding-namespaced.yaml
+        hasDocuments:
+          count: 3
+      - template: rolebinding-namespaced.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: team-a
+        equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: t-n42-gateway-namespaced
+      - template: rolebinding-namespaced.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: team-b
+        equal:
+          path: roleRef.name
+          value: t-n42-gateway-namespaced
+      - template: rolebinding-namespaced.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: ingress
+        equal:
+          path: roleRef.name
+          value: t-n42-gateway-namespaced
+      - template: rolebinding-namespaced.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: team-a
+        equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: t-n42-gateway
+              namespace: ingress
+            - apiGroup: rbac.authorization.k8s.io
+              kind: User
+              name: t-n42-gateway
+      - template: role.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [configmaps]
+            verbs: [list, watch]
+      - template: clusterrole-acme.yaml
+        hasDocuments:
+          count: 0
+      - template: controller-deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].args
+          content: --watch-namespaces=team-a,team-b
+
+  - it: default keeps Gateway API rules cluster-wide
+    asserts:
+      - template: clusterrole.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [gateway.networking.k8s.io, networking.x-k8s.io]
+            resources: [gateways, gatewayclasses, httproutes, tlsroutes, tcproutes, udproutes, backendpolicies, referencegrants]
+            verbs: [get, list, watch]
+
+  - it: namespaced scope grants Gateway API reads and status writes per namespace
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a, team-b]
+    asserts:
+      - template: clusterrole-namespaced.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [gateway.networking.k8s.io]
+            resources: [gateways, httproutes, tlsroutes, tcproutes, referencegrants]
+            verbs: [list, watch]
+      - template: clusterrole-namespaced.yaml
+        contains:
+          path: rules
+          content:
+            apiGroups: [gateway.networking.k8s.io]
+            resources: [gateways/status, httproutes/status, tlsroutes/status, tcproutes/status]
+            verbs: [update]
+      # Gateway API kinds that are namespaced are never granted cluster-wide
+      - template: clusterrole.yaml
+        notMatchRegex:
+          path: rules[*].resources[*]
+          pattern: ^(gateways|httproutes|tlsroutes|tcproutes|referencegrants)(/status)?$
+
+  - it: namespaced scope renders the GatewayClass
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a]
+      controller.gatewayClassResource.enabled: true
+    asserts:
+      - template: controller-gatewayclass.yaml
+        equal:
+          path: spec.controllerName
+          value: n42-gateway.github.io/controller
+      - template: controller-gatewayclass.yaml
+        equal:
+          path: metadata.name
+          value: n42
+
+  - it: namespaced scope with ACME secret writes
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a, team-b]
+      rbac.secret.write: true
+    asserts:
+      - template: clusterrole-acme.yaml
+        hasDocuments:
+          count: 4
+      - template: clusterrole-acme.yaml
+        documentSelector:
+          path: kind
+          value: ClusterRole
+        equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [secrets]
+              verbs: [create, update]
+      - template: clusterrole-acme.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: team-a
+        equal:
+          path: roleRef.name
+          value: t-n42-gateway-acme
+      - template: clusterrole-acme.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: team-b
+        equal:
+          path: roleRef.name
+          value: t-n42-gateway-acme
+      - template: clusterrole-acme.yaml
+        documentSelector:
+          path: metadata.namespace
+          value: ingress
+        equal:
+          path: roleRef.name
+          value: t-n42-gateway-acme
+      - template: clusterrole.yaml
+        notContains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: [secrets]
+            verbs: [create, update]
+
+  - it: cluster scope passes watch-namespaces from extraArgs unchanged
+    set:
+      controller.extraArgs:
+        watch-namespaces: team-a
+    asserts:
+      - template: controller-deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].args
+          content: --watch-namespaces=team-a
+      - template: rolebinding-namespaced.yaml
+        hasDocuments:
+          count: 0
+
+  - it: fails on namespaced scope without namespaces
+    set:
+      rbac.scope: namespaced
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.scope=namespaced needs at least one namespace in rbac.namespaces
+
+  - it: fails on watch namespaces in extraArgs with rbac.namespaces in cluster scope
+    set:
+      rbac.namespaces: [team-a]
+      controller.extraArgs:
+        watch-namespace: team-a
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: set the watched namespaces with rbac.namespaces, not controller.extraArgs.watch-namespace
+
+  - it: fails on watch namespaces in extraArgs
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a]
+      controller.extraArgs:
+        watch-namespaces: x
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: set the watched namespaces with rbac.namespaces, not controller.extraArgs.watch-namespaces
+
+  - it: fails on an unknown scope
+    set:
+      rbac.scope: foo
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.scope must be "cluster" or "namespaced"
+
+  - it: fails on an empty entry in rbac.namespaces
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a, ""]
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.namespaces must not have empty or blank entries
+
+  - it: fails on rbac.namespaces with only an empty entry
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [""]
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.namespaces must not have empty or blank entries
+
+  - it: fails on a blank entry in rbac.namespaces in cluster scope
+    set:
+      rbac.namespaces: [team-a, " "]
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.namespaces must not have empty or blank entries
+
+  - it: fails on a null entry in rbac.namespaces
+    set:
+      rbac.scope: namespaced
+      rbac.namespaces: [team-a, null]
+    asserts:
+      - template: clusterrole.yaml
+        failedTemplate:
+          errorPattern: rbac.namespaces must not have empty or blank entries

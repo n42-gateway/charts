@@ -1,3 +1,4 @@
+{{- include "n42-gateway.validateRBAC" . -}}
 {{- if .Values.rbac.create -}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -6,6 +7,45 @@ metadata:
     {{- include "n42-gateway.labels" . | nindent 4 }}
   name: {{ include "n42-gateway.fullname" . }}
 rules:
+{{- if eq (include "n42-gateway.rbacScope" .) "namespaced" }}
+  # Cluster-scoped resources only. Namespaced read rules are in the
+  # -namespaced ClusterRole, bound per namespace.
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingressclasses
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gatewayclasses
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gatewayclasses/status
+    verbs:
+      - update
+{{- else }}
   - apiGroups:
       - "discovery.k8s.io"
     resources:
@@ -104,4 +144,5 @@ rules:
       - backendpolicies/status
     verbs:
       - update
+{{- end }}
 {{- end }}

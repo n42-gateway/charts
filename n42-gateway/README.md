@@ -88,6 +88,39 @@ controller:
     enabled: true
 ```
 
+## Watching a list of namespaces
+
+By default the controller watches every namespace and the chart grants it cluster-wide read access to
+objects such as Ingresses and Secrets. To limit the controller to some namespaces,
+and grant it access to these namespaces only, use:
+
+```console
+$ helm install n42-gateway n42-gateway/n42-gateway \
+  --set rbac.scope=namespaced \
+  --set 'rbac.namespaces={team-a,team-b}'
+```
+
+The chart will create a RoleBinding in each namespace of `rbac.namespaces` and in the release
+namespace, and starts the controller with `--watch-namespaces=team-a,team-b`, so the watched
+namespaces always match the namespaces the controller has access to. To watch one more
+namespace, add it to `rbac.namespaces` and upgrade the release.
+
+It's not recommended to pass `--watch-namespaces` or `--watch-namespace` via
+`controller.extraArgs`. The list of namespaces to watch must match the list of namespaces with
+RBAC provisioned in order for the controller to be able to have the least-privilege permissions
+required to configure HAProxy for the relevant Ingress and Gateway objects. All namespaces in
+`--watch-namespaces` must be readable by the controller.
+
+Secrets and Services named in `controller.extraArgs`, such as `default-ssl-certificate` or
+`default-backend-service`, must be in the release namespace or in `rbac.namespaces`. Otherwise
+the controller can't read them and exits with an error on startup. To use a wildcard certificate
+from another namespace, such as `cert-manager`, add that namespace to `rbac.namespaces`: its
+Ingress and Gateway resources are then served too. Entries of `rbac.namespaces` can't be empty.
+
+See the controller's
+[`--watch-namespaces`](https://n42-gateway.github.io/docs/configuration/command-line/#watch-namespaces)
+documentation for the startup checks.
+
 ## Configuration
 
 The following table lists the configurable parameters of the N42 Gateway chart and their default values.
@@ -95,7 +128,9 @@ The following table lists the configurable parameters of the N42 Gateway chart a
 Parameter | Description | Default
 --- | --- | ---
 `rbac.create` | If true, create & use RBAC resources | `true`
-`rbac.secret.write` | If true, and rbac.create is true, add write access to secrets, used by acme | `false`
+`rbac.scope` | `cluster`: lets the controller read Ingress, Secret, and other objects it needs from every namespace. `namespaced`: the ClusterRole has cluster-scoped resources only, namespace-scoped resources are limited to the values found in `rbac.namespaces` and in the n42-gateway release namespace | `cluster`
+`rbac.namespaces` | Namespaces the controller can read from, required when `rbac.scope` is `namespaced`. If set, the controller is started with `--watch-namespaces` set to this list. See [Watching a list of namespaces](#watching-a-list-of-namespaces) | `[]`
+`rbac.secret.write` | If true, and rbac.create is true, add write access to secrets, used by acme. With `rbac.scope=namespaced`, granted in `rbac.namespaces` and the release namespace only | `false`
 `rbac.security.enable` | If true, and rbac.create is true, create & use PSP resources on Kubernetes clusters up to v1.25 | `false`
 `serviceAccount.create` | If true, create serviceAccount | `true`
 `serviceAccount.name` | ServiceAccount to be used | ``
