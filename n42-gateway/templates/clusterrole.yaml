@@ -76,13 +76,6 @@ rules:
       - update
 {{- end }}
   - apiGroups:
-      - ""
-    resources:
-      - events
-    verbs:
-      - create
-      - patch
-  - apiGroups:
       - extensions
       - networking.k8s.io
     resources:

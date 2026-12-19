@@ -38,6 +38,14 @@ rules:
       - get
       - create
       - update
+  - apiGroups:
+      - ""
+      - events.k8s.io
+    resources:
+      - events
+    verbs:
+      - create
+      - patch
 {{- if and .Values.rbac.security.enable (semverCompare "< 1.25-0" .Capabilities.KubeVersion.Version) }}
   - apiGroups:
       - policy
