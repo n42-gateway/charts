@@ -122,3 +122,41 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     {{- "" }}n42-gateway.github.io/controller{{ with .Values.controller.ingressClassResource.controllerClass }}/{{ . }}{{ end }}
   {{- end }}
 {{- end }}
+
+
+{{/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
+  *
+  * Controller args, shared by the controller and the webhook so both render the same configuration
+  *
+  */}}
+{{- define "n42-gateway.controller.args" -}}
+- --configmap={{ .Release.Namespace }}/{{ include "n42-gateway.fullname" . }}
+- --ingress-class={{ .Values.controller.ingressClass }}
+{{- if .Values.controller.haproxy.enabled }}
+- --master-socket=/var/run/haproxy/master.sock
+{{- end }}
+- --sort-backends
+{{- if .Values.controller.tcp }}
+- --tcp-services-configmap={{ .Release.Namespace }}/{{ include "n42-gateway.fullname" . }}-tcp
+{{- end }}
+{{- if or .Values.defaultBackend.enabled .Values.controller.defaultBackendService }}
+- --default-backend-service={{ if .Values.defaultBackend.enabled }}{{ .Release.Namespace }}/{{ include "n42-gateway.defaultBackend.fullname" . }}{{ else }}{{ .Values.controller.defaultBackendService }}{{ end }}
+{{- end }}
+{{- with .Values.controller.fullControllerName }}
+- --full-controller-name={{ . }}
+{{- else }}
+  {{- with .Values.controller.ingressClassResource.controllerClass }}
+- --controller-class={{ . }}
+  {{- end }}
+{{- end }}
+{{- if and .Values.controller.publishService.enabled (not (hasKey .Values.controller.extraArgs "publish-service")) }}
+- --publish-service={{ include "n42-gateway.controller.publishServicePath" . }}
+{{- end }}
+{{- range $key, $value := .Values.controller.extraArgs }}
+  {{- if $value }}
+- --{{ $key }}={{ $value }}
+  {{- else }}
+- --{{ $key }}
+  {{- end }}
+{{- end }}
+{{- end }}
