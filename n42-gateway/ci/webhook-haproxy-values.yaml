@@ -1,0 +1,5 @@
+controller:
+  haproxy:
+    enabled: true
+webhook:
+  enabled: true

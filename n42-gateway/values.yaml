@@ -641,6 +641,40 @@ controller:
     # in the logs container
     probes: false
 
+## Validating admission webhook. It rejects changes that would make the HAProxy
+## configuration invalid.
+## Ref: https://n42-gateway.github.io/docs/configuration/admission-webhook/
+webhook:
+  ## false: no webhook, no Deployment and no certificate are created
+  enabled: false
+
+  ## Ignore (fail open) or Fail (fail closed). With Fail, a webhook outage blocks every
+  ## change to the watched kinds, also of objects that N42 Gateway does not use.
+  failurePolicy: Ignore
+
+  ## Seconds the API server waits for the webhook, from 1 to 30
+  timeoutSeconds: 10
+
+  replicaCount: 2
+  port: 8443
+
+  certificate:
+    ## self-managed: the webhook makes and renews its own certificate, and keeps it in a Secret
+    ## cert-manager: an Issuer and a Certificate; cert-manager must be installed
+    mode: self-managed
+    certManager:
+      ## empty: the chart creates a self-signed Issuer
+      issuerRef: {}
+
+  resources: {}
+
+  checker:
+    ## registry, repository, tag and pullPolicy of the image that runs `haproxy -c`.
+    ## Empty: the controller image, or controller.haproxy.image when controller.haproxy.enabled is true.
+    ## Set it when HAProxy runs outside this chart.
+    image: {}
+    resources: {}
+
 # Custom default 404 backend
 defaultBackend:
   enabled: false

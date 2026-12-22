@@ -264,6 +264,16 @@ Parameter | Description | Default
 `controller.logs.securityContext` | Security context settings for sidecar logs container | `{}`
 `controller.logs.lifecycle` | Lifecycle hooks for sidecar logs container | `{}`
 `controller.logs.resources` | access-logs container resource requests & limits |  `{}`
+`webhook.enabled` | enable the [validating admission webhook](https://n42-gateway.github.io/docs/configuration/admission-webhook/), which rejects changes that would make the HAProxy configuration invalid; needs Kubernetes 1.30+ | `false`
+`webhook.failurePolicy` | `Ignore` (fail open) or `Fail` (fail closed), used when the webhook is down or too slow | `Ignore`
+`webhook.timeoutSeconds` | seconds the API server waits for the webhook, from 1 to 30 | `10`
+`webhook.replicaCount` | the number of webhook replicas to deploy | `2`
+`webhook.port` | HTTPS container port in the webhook | `8443`
+`webhook.certificate.mode` | who issues the webhook TLS certificate: `self-managed` (the webhook makes and renews it, and keeps it in a Secret of the release namespace) or `cert-manager` | `self-managed`
+`webhook.certificate.certManager.issuerRef` | cert-manager issuer of the certificate when `webhook.certificate.mode` is `cert-manager`, a self-signed Issuer is created if empty | `{}`
+`webhook.resources` | webhook container resource requests & limits | `{}`
+`webhook.checker.image` | `registry`, `repository`, `tag` and `pullPolicy` of the image that runs `haproxy -c`; if empty, the controller image, or `controller.haproxy.image` when `controller.haproxy.enabled` is `true` | `{}`
+`webhook.checker.resources` | webhook-checker container resource requests & limits | `{}`
 `defaultBackend.enabled` | whether to use the default backend component | `false`
 `defaultBackend.name` | name of the default backend component | `default-backend`
 `defaultBackend.image.registry` | default backend container image registry | `registry.k8s.io`
