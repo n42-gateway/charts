@@ -1,0 +1,41 @@
+{{- if and .Values.webhook.enabled .Values.rbac.create }}
+# security: code that takes over the webhook must not write to the cluster; the only write rule here is for the self-managed certificate
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "n42-gateway.webhook.fullname" . }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list", "watch"]
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["list", "watch"]
+  # get: start-up reads the global ConfigMap directly; on secrets it shows no more than list
+  - apiGroups: [""]
+    resources: ["configmaps", "namespaces", "nodes", "pods", "secrets", "services"]
+    verbs: ["get", "list", "watch"]
+  # the start-up code of the controller reads the owner of its own pod
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "replicasets"]
+    verbs: ["get"]
+  - apiGroups: ["extensions", "networking.k8s.io"]
+    resources: ["ingresses", "ingressclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io", "networking.x-k8s.io"]
+    resources: ["gateways", "gatewayclasses", "httproutes", "tlsroutes", "tcproutes", "udproutes", "backendpolicies", "referencegrants"]
+    verbs: ["get", "list", "watch"]
+{{- if eq .Values.webhook.certificate.mode "self-managed" }}
+  # the informer of the certificate rotator has no name filter
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingwebhookconfigurations"]
+    verbs: ["get", "list", "watch"]
+  # security: the webhook writes its CA to caBundle, so it can update its own webhook configuration and no other
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingwebhookconfigurations"]
+    resourceNames: [{{ include "n42-gateway.webhook.fullname" . | quote }}]
+    verbs: ["update"]
+{{- end }}
+{{- end }}

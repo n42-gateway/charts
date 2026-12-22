@@ -1,0 +1,25 @@
+{{- if and .Values.webhook.enabled (eq .Values.webhook.certificate.mode "self-managed") }}
+# security: RBAC cannot limit a create to a name or a type, and a token Secret would give the webhook the rights of another service account
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "n42-gateway.webhook.fullname" . }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["secrets"]
+  matchConditions:
+    - name: webhook-service-account
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:{{ include "n42-gateway.webhook.serviceAccountName" . }}'
+  validations:
+    - expression: >-
+        object.metadata.name == '{{ include "n42-gateway.webhook.tlsSecretName" . }}' && object.type == 'Opaque'
+      message: the webhook can create only the Secret of its own certificate
+{{- end }}

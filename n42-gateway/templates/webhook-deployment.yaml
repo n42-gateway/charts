@@ -1,0 +1,230 @@
+{{- if .Values.webhook.enabled }}
+{{- include "n42-gateway.webhook.validate" . }}
+{{- $sandbox := dict "runAsNonRoot" true "runAsUser" 99 "runAsGroup" 99 "readOnlyRootFilesystem" true "allowPrivilegeEscalation" false "seccompProfile" (dict "type" "RuntimeDefault") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "n42-gateway.webhook.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.webhook.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "n42-gateway.webhook.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "n42-gateway.webhook.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "n42-gateway.webhook.serviceAccountName" . }}
+      # security: the webhook-checker sandbox must never get a token; the webhook container mounts its own
+      automountServiceAccountToken: false
+      securityContext:
+        # the webhook-checker reads the rendered files and the socket with this group
+        fsGroup: 99
+      initContainers:
+        - name: copy-binary
+          image: "{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}:{{ .Values.controller.image.tag }}"
+          imagePullPolicy: "{{ .Values.controller.image.pullPolicy }}"
+          command: ["cp", "/n42-gateway-controller", "/opt/n42-gateway/bin/n42-gateway-controller"]
+          securityContext:
+            {{- toYaml $sandbox | nindent 12 }}
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: webhook-bin
+              mountPath: /opt/n42-gateway/bin
+      containers:
+        - name: webhook
+          image: "{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}:{{ .Values.controller.image.tag }}"
+          imagePullPolicy: "{{ .Values.controller.image.pullPolicy }}"
+          args:
+            {{- include "n42-gateway.controller.args" . | nindent 12 }}
+            - --mode=webhook
+            - --webhook-addr=:{{ .Values.webhook.port }}
+            - --webhook-cert-dir=/etc/n42-gateway/webhook-tls
+{{- if eq .Values.webhook.certificate.mode "self-managed" }}
+            - --webhook-cert-secret={{ include "n42-gateway.webhook.tlsSecretName" . }}
+            - --webhook-configuration={{ include "n42-gateway.webhook.fullname" . }}
+            - --webhook-service={{ include "n42-gateway.webhook.fullname" . }}
+{{- end }}
+            - --webhook-timeout={{ .Values.webhook.timeoutSeconds }}s
+            - --webhook-failure-policy={{ .Values.webhook.failurePolicy }}
+            - --webhook-checker-socket=/run/n42-gateway-webhook-checker/checker.sock
+            - --healthz-addr=:10254
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: webhook
+              containerPort: {{ .Values.webhook.port }}
+              protocol: TCP
+            - name: healthz
+              containerPort: 10254
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: healthz
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: healthz
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.webhook.resources | nindent 12 }}
+          # security: the webhook holds the token and the TLS key, so a takeover must gain no privilege on the node
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: webhook-haproxy
+              mountPath: /etc/haproxy
+              subPath: etc
+            - name: webhook-haproxy
+              mountPath: /var/lib/haproxy
+              subPath: lib
+            - name: webhook-haproxy-run
+              mountPath: /var/run/haproxy
+            - name: webhook-checker-socket
+              mountPath: /run/n42-gateway-webhook-checker
+            - name: webhook-tls
+              mountPath: /etc/n42-gateway/webhook-tls
+{{- if eq .Values.webhook.certificate.mode "cert-manager" }}
+              readOnly: true
+{{- end }}
+            - name: webhook-kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+{{- if or .Values.controller.template .Values.controller.templateFile }}
+            - name: haproxy-template
+              mountPath: /etc/templates/haproxy
+{{- end }}
+{{- if .Values.controller.customFiles }}
+            - name: haproxy-custom-files
+              mountPath: /etc/haproxy-custom-files
+{{- end }}
+{{- if .Values.controller.extraVolumeMounts }}
+            {{- toYaml .Values.controller.extraVolumeMounts | nindent 12 }}
+{{- end }}
+        - name: webhook-checker
+          image: {{ include "n42-gateway.webhook.checkerImage" . | quote }}
+{{- with include "n42-gateway.webhook.checkerImagePullPolicy" . }}
+          imagePullPolicy: {{ . | quote }}
+{{- end }}
+          command: ["/opt/n42-gateway/bin/n42-gateway-controller"]
+          args:
+            - --mode=webhook-checker
+            - --webhook-checker-socket=/run/n42-gateway-webhook-checker/checker.sock
+          resources:
+            {{- toYaml .Values.webhook.checker.resources | nindent 12 }}
+          # security: haproxy -c reads snippets that users write, so code that runs here must gain nothing
+          securityContext:
+            {{- toYaml $sandbox | nindent 12 }}
+            capabilities:
+              drop: ["ALL"]
+              # security: haproxy has this file capability and cannot start without it in the bounding set; it never becomes effective
+              add: ["NET_BIND_SERVICE"]
+          volumeMounts:
+            - name: webhook-haproxy
+              mountPath: /etc/haproxy
+              subPath: etc
+              readOnly: true
+            - name: webhook-haproxy
+              mountPath: /var/lib/haproxy
+              subPath: lib
+              readOnly: true
+            - name: webhook-checker-socket
+              mountPath: /run/n42-gateway-webhook-checker
+            - name: webhook-bin
+              mountPath: /opt/n42-gateway/bin
+              readOnly: true
+{{- if .Values.controller.customFiles }}
+            - name: haproxy-custom-files
+              mountPath: /etc/haproxy-custom-files
+              readOnly: true
+{{- end }}
+{{- with .Values.controller.extraVolumeMounts }}
+            # security: haproxy -c must read the files that the configuration names, so the sandbox gets them, but always read-only
+  {{- range . }}
+            - {{ toYaml (merge (dict "readOnly" true) .) | indent 14 | trim }}
+  {{- end }}
+{{- end }}
+{{- if .Values.controller.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.controller.imagePullSecrets | nindent 8 }}
+{{- end }}
+      volumes:
+        - name: webhook-haproxy
+          emptyDir:
+            medium: Memory
+        - name: webhook-haproxy-run
+          emptyDir: {}
+        - name: webhook-checker-socket
+          emptyDir:
+            medium: Memory
+            # security: the only volume that the sandbox can write, so it must not fill the node
+            sizeLimit: 1Mi
+        - name: webhook-bin
+          emptyDir: {}
+        - name: webhook-tls
+{{- if eq .Values.webhook.certificate.mode "self-managed" }}
+          # security: the webhook writes its TLS key here; in memory, so the key never reaches the node disk
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+{{- else }}
+          secret:
+            secretName: {{ include "n42-gateway.webhook.tlsSecretName" . }}
+            # security: after a switch from self-managed mode the Secret also holds the key of the CA, which must not reach the pod
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+{{- end }}
+        - name: webhook-kube-api-access
+          projected:
+            defaultMode: 0644
+            sources:
+              - serviceAccountToken:
+                  expirationSeconds: 3600
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+{{- if or .Values.controller.template .Values.controller.templateFile }}
+        - name: haproxy-template
+          configMap:
+            name: {{ include "n42-gateway.fullname" . }}-template
+{{- end }}
+{{- if .Values.controller.customFiles }}
+        - name: haproxy-custom-files
+          configMap:
+            name: {{ include "n42-gateway.fullname" . }}-custom-files
+{{- end }}
+{{- if .Values.controller.extraVolumes }}
+        {{- toYaml .Values.controller.extraVolumes | nindent 8 }}
+{{- end }}
+{{- end }}
