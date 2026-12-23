@@ -1,0 +1,22 @@
+{{- if and .Values.webhook.enabled (eq .Values.webhook.certificate.mode "cert-manager") }}
+{{- $name := include "n42-gateway.webhook.fullname" . }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "n42-gateway.webhook.tlsSecretName" . }}
+  dnsNames:
+    - {{ $name }}.{{ .Release.Namespace }}.svc
+    - {{ $name }}.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef:
+    {{- if .Values.webhook.certificate.certManager.issuerRef }}
+    {{- toYaml .Values.webhook.certificate.certManager.issuerRef | nindent 4 }}
+    {{- else }}
+    name: {{ $name }}
+    kind: Issuer
+    {{- end }}
+{{- end }}
