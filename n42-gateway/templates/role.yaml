@@ -34,7 +34,6 @@ rules:
       - ""
     resources:
       - configmaps
-      - endpoints
     verbs:
       - get
       - create
