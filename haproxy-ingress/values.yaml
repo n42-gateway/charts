@@ -22,7 +22,7 @@ fullnameOverride: ""
 controller:
   image:
     repository: quay.io/jcmoraisjr/haproxy-ingress
-    tag: v0.13.22
+    tag: v0.13.23
     pullPolicy: IfNotPresent
 
   imagePullSecrets: []
