@@ -1,0 +1,4 @@
+webhook:
+  enabled: true
+  certificate:
+    mode: cert-manager

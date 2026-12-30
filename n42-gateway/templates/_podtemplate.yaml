@@ -54,35 +54,7 @@ spec:
       image: "{{ .Values.controller.image.registry }}/{{ .Values.controller.image.repository }}:{{ .Values.controller.image.tag }}"
       imagePullPolicy: "{{ .Values.controller.image.pullPolicy }}"
       args:
-        - --configmap={{ .Release.Namespace }}/{{ include "n42-gateway.fullname" . }}
-        - --ingress-class={{ .Values.controller.ingressClass }}
-{{- if .Values.controller.haproxy.enabled }}
-        - --master-socket=/var/run/haproxy/master.sock
-{{- end }}
-        - --sort-backends
-{{- if .Values.controller.tcp }}
-        - --tcp-services-configmap={{ .Release.Namespace }}/{{ include "n42-gateway.fullname" . }}-tcp
-{{- end }}
-{{- if or .Values.defaultBackend.enabled .Values.controller.defaultBackendService }}
-        - --default-backend-service={{ if .Values.defaultBackend.enabled }}{{ .Release.Namespace }}/{{ include "n42-gateway.defaultBackend.fullname" . }}{{ else }}{{ .Values.controller.defaultBackendService }}{{ end }}
-{{- end }}
-{{- with .Values.controller.fullControllerName }}
-        - --full-controller-name={{ . }}
-{{- else }}
-  {{- with .Values.controller.ingressClassResource.controllerClass }}
-        - --controller-class={{ . }}
-  {{- end }}
-{{- end }}
-{{- if and .Values.controller.publishService.enabled (not (hasKey .Values.controller.extraArgs "publish-service")) }}
-        - --publish-service={{ include "n42-gateway.controller.publishServicePath" . }}
-{{- end }}
-{{- range $key, $value := .Values.controller.extraArgs }}
-  {{- if $value }}
-        - --{{ $key }}={{ $value }}
-  {{- else }}
-        - --{{ $key }}
-  {{- end }}
-{{- end }}
+        {{- include "n42-gateway.controller.args" . | nindent 8 }}
 {{- if or (not .Values.controller.haproxy.enabled) .Values.controller.metrics.enabled }}
       ports:
   {{- if not .Values.controller.haproxy.enabled }}

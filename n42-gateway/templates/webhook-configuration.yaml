@@ -1,0 +1,81 @@
+{{- if .Values.webhook.enabled }}
+{{- include "n42-gateway.webhook.validate" . }}
+{{- $name := include "n42-gateway.webhook.fullname" . }}
+{{- /* cert-manager's temporary key Secret is named <certificate name>-<random>, and the API server cuts that base at 58 chars */ -}}
+{{- $ownSecretPrefix := printf "%s-" $name | trunc 58 }}
+# keep the rules and matchConditions in sync with pkg/controller/webhook/configuration.go in n42-gateway; only not-own-release-delete is chart-only
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+  {{- if eq .Values.webhook.certificate.mode "cert-manager" }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ $name }}
+  {{- end }}
+webhooks:
+  - name: validate.n42-gateway.github.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    matchPolicy: Equivalent
+    # security: Ignore lets changes in while the webhook is down, Fail blocks them; the admin chooses
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
+    clientConfig:
+      service:
+        name: {{ $name }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate
+        port: 443
+      # no caBundle: the webhook or cert-manager writes it, so a render makes no certificate
+    # EndpointSlice, Endpoints and Pod are left out, so backend IP changes during scaling never reach the webhook
+    rules:
+      - operations: ["CREATE", "UPDATE", "DELETE"]
+        apiGroups: ["networking.k8s.io"]
+        apiVersions: ["*"]
+        resources: ["ingresses", "ingressclasses"]
+        scope: "*"
+      - operations: ["CREATE", "UPDATE", "DELETE"]
+        apiGroups: [""]
+        apiVersions: ["*"]
+        resources: ["services", "secrets", "configmaps"]
+        scope: "*"
+      - operations: ["CREATE", "UPDATE", "DELETE"]
+        apiGroups: ["gateway.networking.k8s.io"]
+        apiVersions: ["*"]
+        resources: ["gateways", "gatewayclasses", "httproutes", "tlsroutes", "tcproutes", "referencegrants"]
+        scope: "*"
+    matchConditions:
+      - name: config-change
+        expression: >-
+          request.operation != 'UPDATE' ||
+          object.metadata.?annotations.orValue({}) != oldObject.metadata.?annotations.orValue({}) ||
+          object.metadata.?labels.orValue({}) != oldObject.metadata.?labels.orValue({}) ||
+          object.?spec.orValue({}) != oldObject.?spec.orValue({}) ||
+          object.?data.orValue({}) != oldObject.?data.orValue({}) ||
+          object.?stringData.orValue({}) != oldObject.?stringData.orValue({}) ||
+          object.?binaryData.orValue({}) != oldObject.?binaryData.orValue({})
+      - name: not-helm-or-token-secret
+        expression: >-
+          request.kind.kind != 'Secret' ||
+          !((request.operation == 'DELETE' ? oldObject : object).?type.orValue('') in
+          ['helm.sh/release.v1', 'kubernetes.io/service-account-token'])
+      # security: the controller writes ACME secrets itself; checking them would only slow it down
+      - name: not-the-controller
+        expression: >-
+          request.userInfo.username != 'system:serviceaccount:{{ .Release.Namespace }}:{{ include "n42-gateway.serviceAccountName" . }}'
+      # availability: the webhook cannot serve without its certificate secrets, so a check would block their creation and renewal
+      - name: not-own-certificate
+        expression: >-
+          request.kind.kind != 'Secret' ||
+          request.namespace != '{{ .Release.Namespace }}' ||
+          !request.?name.orValue('').startsWith('{{ $ownSecretPrefix }}')
+      # security: for helm uninstall; a tenant can copy the labels, so only the release namespace and admin-only cluster kinds are skipped
+      - name: not-own-release-delete
+        expression: >-
+          request.operation != 'DELETE' ||
+          !(request.?namespace.orValue('') in ['', '{{ .Release.Namespace }}']) ||
+          oldObject.metadata.?labels[?'app.kubernetes.io/managed-by'].orValue('') != '{{ .Release.Service }}' ||
+          oldObject.metadata.?labels[?'app.kubernetes.io/instance'].orValue('') != '{{ .Release.Name }}'
+{{- end }}

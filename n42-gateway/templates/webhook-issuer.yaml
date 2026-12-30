@@ -1,0 +1,11 @@
+{{- if and .Values.webhook.enabled (eq .Values.webhook.certificate.mode "cert-manager") (not .Values.webhook.certificate.certManager.issuerRef) }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ include "n42-gateway.webhook.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+{{- end }}

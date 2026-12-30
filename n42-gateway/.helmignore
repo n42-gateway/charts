@@ -21,3 +21,5 @@
 .idea/
 *.tmproj
 .vscode/
+# Values files for chart tests
+ci/

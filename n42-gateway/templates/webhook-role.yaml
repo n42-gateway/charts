@@ -1,0 +1,19 @@
+{{- if and .Values.webhook.enabled .Values.rbac.create (eq .Values.webhook.certificate.mode "self-managed") }}
+# security: a Role, not a ClusterRole, so the webhook cannot write a Secret of another namespace
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "n42-gateway.webhook.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "n42-gateway.webhook.labels" . | nindent 4 }}
+rules:
+  # RBAC cannot limit a create to a name or a type; the admission policy of the webhook does
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ include "n42-gateway.webhook.tlsSecretName" . | quote }}]
+    verbs: ["update"]
+{{- end }}
