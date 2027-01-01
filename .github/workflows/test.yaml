@@ -1,0 +1,25 @@
+name: test
+on:
+  push:
+    branches:
+    - master
+    - 'release-*'
+  pull_request:
+    branches:
+    - master
+    - 'release-*'
+permissions:
+  contents: read
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: azure/setup-helm@v5
+      with:
+        version: v4.3.3
+    - name: Install helm-unittest
+      # Helm 4 can't verify plugins installed from a git repository
+      run: helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.3.0 --verify=false
+    - name: Run unit tests
+      run: helm unittest n42-gateway
