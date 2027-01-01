@@ -122,3 +122,53 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     {{- "" }}n42-gateway.github.io/controller{{ with .Values.controller.ingressClassResource.controllerClass }}/{{ . }}{{ end }}
   {{- end }}
 {{- end }}
+
+{{/*
+RBAC scope, "cluster" or "namespaced".
+*/}}
+{{- define "n42-gateway.rbacScope" -}}
+{{- .Values.rbac.scope | default "cluster" -}}
+{{- end -}}
+
+{{/*
+Comma-separated namespaces for --watch-namespaces: exactly rbac.namespaces.
+Empty means all namespaces.
+*/}}
+{{- define "n42-gateway.watchNamespaces" -}}
+{{- join "," (.Values.rbac.namespaces | default list) -}}
+{{- end -}}
+
+{{/*
+Namespaces that get RoleBindings when the RBAC scope is namespaced:
+rbac.namespaces and the release namespace.
+*/}}
+{{- define "n42-gateway.rbacNamespaces" -}}
+{{- concat (.Values.rbac.namespaces | default list) (list .Release.Namespace) | uniq | toJson -}}
+{{- end -}}
+
+{{/*
+Fails on RBAC values that can't work together. Renders nothing.
+*/}}
+{{- define "n42-gateway.validateRBAC" -}}
+{{- $scope := include "n42-gateway.rbacScope" . -}}
+{{- if not (has $scope (list "cluster" "namespaced")) -}}
+{{- fail "rbac.scope must be \"cluster\" or \"namespaced\"" -}}
+{{- end -}}
+{{- range $ns := .Values.rbac.namespaces | default list -}}
+{{- if or (kindIs "invalid" $ns) (not (trim (toString $ns))) -}}
+{{- fail "rbac.namespaces must not have empty or blank entries" -}}
+{{- end -}}
+{{- end -}}
+{{- if or (eq $scope "namespaced") .Values.rbac.namespaces -}}
+{{- range $arg := list "watch-namespace" "watch-namespaces" -}}
+{{- if hasKey ($.Values.controller.extraArgs | default dict) $arg -}}
+{{- fail (printf "set the watched namespaces with rbac.namespaces, not controller.extraArgs.%s" $arg) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if eq $scope "namespaced" -}}
+{{- if not .Values.rbac.namespaces -}}
+{{- fail "rbac.scope=namespaced needs at least one namespace in rbac.namespaces" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

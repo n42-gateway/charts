@@ -1,0 +1,40 @@
+{{- if and .Values.rbac.create .Values.rbac.secret.write (eq (include "n42-gateway.rbacScope" .) "namespaced") }}
+---
+# Secret writes for ACME, granted in each namespace of rbac.namespaces and in
+# the release namespace, where the ACME account key is stored.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    {{- include "n42-gateway.labels" . | nindent 4 }}
+  name: {{ include "n42-gateway.fullname" . }}-acme
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+      - update
+{{- range $namespace := include "n42-gateway.rbacNamespaces" . | fromJsonArray }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    {{- include "n42-gateway.labels" $ | nindent 4 }}
+  name: {{ include "n42-gateway.fullname" $ }}-acme
+  namespace: {{ $namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "n42-gateway.fullname" $ }}-acme
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "n42-gateway.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: {{ include "n42-gateway.fullname" $ }}
+{{- end }}
+{{- end }}

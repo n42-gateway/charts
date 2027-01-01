@@ -76,6 +76,9 @@ spec:
 {{- if and .Values.controller.publishService.enabled (not (hasKey .Values.controller.extraArgs "publish-service")) }}
         - --publish-service={{ include "n42-gateway.controller.publishServicePath" . }}
 {{- end }}
+{{- with include "n42-gateway.watchNamespaces" . }}
+        - --watch-namespaces={{ . }}
+{{- end }}
 {{- range $key, $value := .Values.controller.extraArgs }}
   {{- if $value }}
         - --{{ $key }}={{ $value }}
